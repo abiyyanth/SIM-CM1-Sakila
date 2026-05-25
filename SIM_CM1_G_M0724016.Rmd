@@ -1,0 +1,294 @@
+---
+title: "Analisis Pengaruh Durasi Film Terhadap Frekuensi Rental pada Database Sakila"
+author: "Abiyyan Taufiqqul Hakim | M0724016 | SIM G"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: cosmo
+    highlight: tango
+    toc: true
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    toc_depth: 2
+    number_sections: true
+---
+
+<style>
+
+body {
+  font-family: Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.9;
+  text-align: justify;
+  color: #2c2c2c;
+  background-color: #f9f9f9;
+}
+
+h1 {
+  color: white;
+  background: linear-gradient(135deg, #1a3a5c, #2c7fb8);
+  padding: 14px 20px;
+  border-radius: 10px;
+  text-align: center;
+  margin-top: 2rem;
+}
+
+h2 {
+  color: #8b0000;
+  border-bottom: 2px solid #8b0000;
+  padding-bottom: 6px;
+  margin-top: 2rem;
+}
+
+h3 {
+  color: #1a3a5c;
+  border-left: 5px solid #2c7fb8;
+  padding-left: 12px;
+  margin-top: 1.5rem;
+}
+
+code {
+  background-color: #eef3f8;
+  color: #c0392b;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+blockquote {
+  border-left: 5px solid #2c7fb8;
+  background-color: #eef3f8;
+  padding: 12px 18px;
+  border-radius: 0 8px 8px 0;
+  color: #1a3a5c;
+  font-style: italic;
+  margin: 1.2rem 0;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+  margin: 1rem 0;
+}
+
+th {
+  background-color: #1a3a5c;
+  color: white;
+  padding: 10px 14px;
+  text-align: center;
+}
+
+td {
+  padding: 8px 14px;
+  border-bottom: 1px solid #dde3ea;
+  text-align: center;
+}
+
+tr:nth-child(even) { background-color: #f0f4f8; }
+tr:hover { background-color: #d6e8f5; }
+
+.info-box {
+  background-color: #eef3f8;
+  border: 1px solid #2c7fb8;
+  border-radius: 8px;
+  padding: 14px 18px;
+  margin: 1.2rem 0;
+}
+
+.kesimpulan-box {
+  background-color: #fff8e1;
+  border-left: 6px solid #f39c12;
+  border-radius: 0 8px 8px 0;
+  padding: 14px 18px;
+  margin: 1.5rem 0;
+}
+
+</style>
+
+# Deskripsi Insight
+
+Penelitian ini bertujuan untuk menganalisis apakah durasi film (*length*) berpengaruh
+terhadap frekuensi rental pada database **Sakila** — database sampel resmi MySQL yang
+merepresentasikan sistem manajemen penyewaan film.
+
+> *Apakah film dengan durasi lebih panjang akan menghasilkan jumlah transaksi
+> rental yang lebih tinggi dibandingkan film berdurasi pendek?*
+
+# Connect Data SQL ke R
+
+```{r}
+library(DBI)
+library(odbc)
+library(dplyr)
+library(ggplot2)
+
+con1 <- dbConnect(
+  odbc(),
+  Driver   = "MySQL ODBC 8.0 ANSI Driver",
+  Server   = "127.0.0.1",
+  UID      = "root",
+  PWD      = "54915329",
+  Port     = 3306,
+  Database = "sakila"
+)
+```
+
+## Sumber Data
+
+| Tabel | Keterangan |
+|---|---|
+| `film` | Data detail film termasuk durasi (`length`) |
+| `inventory` | Stok fisik DVD film |
+| `rental` | Transaksi penyewaan film |
+
+## Variabel Penelitian
+
+- **`length`** — durasi film dalam satuan menit
+- **`total_rentals`** — jumlah total transaksi rental dari film tersebut
+
+# Query SQL
+
+```{r, eval=FALSE}
+# Query SQL yang digunakan:
+query <- "
+  SELECT
+    f.film_id,
+    f.length,
+    COUNT(r.rental_id) AS total_rentals
+  FROM film f
+    JOIN inventory i ON f.film_id = i.film_id
+    JOIN rental    r ON i.inventory_id = r.inventory_id
+  GROUP BY f.film_id, f.length
+  ORDER BY total_rentals DESC
+"
+```
+
+<div class="info-box">
+**Alur relasi tabel:** `film` → `inventory` → `rental`
+</div>
+
+# Import Dataset
+
+```{r}
+data <- dbGetQuery(con1, "
+  SELECT
+    f.film_id,
+    f.length,
+    COUNT(r.rental_id) AS total_rentals
+  FROM film f
+    JOIN inventory i ON f.film_id = i.film_id
+    JOIN rental    r ON i.inventory_id = r.inventory_id
+  GROUP BY f.film_id, f.length
+  ORDER BY total_rentals DESC
+")
+
+data$total_rentals <- as.numeric(data$total_rentals)
+data$length        <- as.numeric(data$length)
+
+head(data)
+```
+
+# Visualisasi
+
+## Top 10 Film dengan Durasi Terpanjang
+
+```{r vis-bar, fig.width=9, fig.height=5, fig.align='center'}
+top_film <- data %>%
+  arrange(desc(length)) %>%
+  slice_head(n = 10) %>%
+  mutate(film_label = paste0("Film #", film_id))
+
+ggplot(top_film,
+       aes(x = reorder(film_label, length),
+           y = length,
+           fill = length)) +
+  geom_bar(stat = "identity", show.legend = FALSE, width = 0.7) +
+  geom_text(aes(label = paste0(length, " min")), hjust = -0.2, size = 3.5) +
+  scale_fill_gradient(low = "#85B7EB", high = "#1a3a5c") +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(c(0, 0.14))) +
+  labs(
+    title    = "Top 10 Film Berdasarkan Durasi Terpanjang",
+    subtitle = "Database Sakila — diurutkan dari durasi terpanjang",
+    x = "Film",
+    y = "Durasi (menit)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title         = element_text(face = "bold", size = 14),
+    plot.subtitle      = element_text(color = "gray50", size = 11),
+    panel.grid.major.y = element_blank()
+  )
+```
+
+Visualisasi menunjukkan 10 film dengan durasi terpanjang dalam database Sakila.
+Film-film ini memiliki durasi 185 menit, jauh di atas
+rata-rata durasi keseluruhan. Perbedaan durasi yang cukup bervariasi ini menjadi
+dasar yang baik untuk menganalisis hubungannya dengan frekuensi rental.
+
+## Hubungan Durasi Film dan Total Rental
+
+```{r vis-scatter, fig.width=9, fig.height=5, fig.align='center'}
+ggplot(data, aes(x = length, y = total_rentals)) +
+  geom_point(color = "#2c7fb8", alpha = 0.5, size = 2.8) +
+  geom_smooth(method = "lm", color = "#8b0000",
+              se = TRUE, linewidth = 1.2) +
+  labs(
+    title    = "Hubungan Durasi Film dengan Total Rental",
+    subtitle = "Setiap titik mewakili satu film | Garis merah = regresi linear",
+    x = "Durasi Film (menit)",
+    y = "Total Transaksi Rental"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title    = element_text(face = "bold", size = 14),
+    plot.subtitle = element_text(color = "gray50", size = 11)
+  )
+```
+
+Scatter plot menunjukkan penyebaran titik yang cenderung acak, sehingga mengindikasikan bahwa hubungan antara durasi film dan total rental relatif lemah. Garis regresi yang hampir mendatar memperkuat bahwa perubahan durasi film tidak memberikan pengaruh yang signifikan terhadap jumlah transaksi rental. Selain itu, confidence interval yang relatif stabil di sepanjang garis regresi menunjukkan bahwa pola hubungan tersebut konsisten pada seluruh rentang data pengamatan.
+
+# Analisis Regresi Linear
+
+```{r regresi}
+model <- lm(total_rentals ~ length, data = data)
+summary(model)
+```
+
+## Persamaan Model
+
+$$\hat{Y} = \beta_0 + \beta_1 \cdot X$$
+
+- $\hat{Y}$ = prediksi total rental
+- $X$ = durasi film (menit)
+- $\beta_0$ = intercept (nilai konstanta)
+- $\beta_1$ = koefisien regresi (pengaruh durasi terhadap rental)
+
+# Interpretasi Hasil
+
+## Koefisien Regresi
+
+Koefisien regresi $\beta_1$ bernilai negatif sebesar -0,005317. Hal ini menunjukkan bahwa setiap penambahan 1 menit durasi film cenderung menurunkan total rental sebesar 0,005 transaksi. Namun, nilai koefisien tersebut sangat kecil sehingga pengaruhnya praktis hampir tidak terlihat.
+
+## Signifikansi Statistik
+
+Nilai **p-value > 0,05** menunjukkan bahwa variabel `length`
+tidak berpengaruh signifikan terhadap `total_rentals`.
+
+Artinya, tidak terdapat bukti statistik yang cukup untuk menyatakan bahwa durasi film memiliki hubungan nyata dengan jumlah transaksi rental pada database Sakila.
+
+## Koefisien Determinasi (R²)
+
+Nilai **R²**sebesar 0,001039 menunjukkan bahwa durasi film hanya mampu menjelaskan sekitar 0,1% variasi total rental. Dengan demikian, hampir seluruh variasi jumlah rental dipengaruhi oleh faktor lain di luar model, seperti genre film, rating, popularitas aktor, kategori film, maupun jumlah stok inventori.
+
+<div class="kesimpulan-box">
+
+**Kesimpulan**
+
+Berdasarkan hasil visualisasi scatter plot dan regresi linear, durasi film tidak memiliki pengaruh yang signifikan terhadap total rental film. Hubungan antara kedua variabel cenderung sangat lemah, yang terlihat dari garis regresi yang hampir mendatar serta nilai R² yang sangat kecil.
+
+Meskipun koefisien regresi menunjukkan arah hubungan negatif, pengaruh tersebut tidak signifikan secara statistik. Oleh karena itu, durasi film bukan faktor utama yang menentukan banyaknya transaksi rental dalam database Sakila. Faktor-faktor lain di luar model kemungkinan memiliki pengaruh yang lebih besar terhadap total rental film.
+
+</div>
